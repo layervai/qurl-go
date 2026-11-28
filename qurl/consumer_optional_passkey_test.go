@@ -2,7 +2,10 @@ package qurl
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -45,8 +48,8 @@ func TestConsumerPasskeyRequirementIsPartOfPolicy(t *testing.T) {
 			t.Fatalf("requirement not serialized: %s %v", data, err)
 		}
 	}
-	for _, value := range []bool{false, true} {
-		r := AccessRule{ID: "rule", Name: "Team", Mode: "review", RequirePasskey: &value}
+	for _, value := range []*bool{nil, new(false), new(true)} {
+		r := AccessRule{ID: "rule", Name: "Team", Mode: "review", RequirePasskey: value}
 		data, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
@@ -55,8 +58,68 @@ func TestConsumerPasskeyRequirementIsPartOfPolicy(t *testing.T) {
 		if err = json.Unmarshal(data, &decoded); err != nil {
 			t.Fatal(err)
 		}
-		if decoded.HasUnknownFields() || decoded.RequirePasskey == nil || *decoded.RequirePasskey != value {
+		if decoded.HasUnknownFields() {
+			t.Fatal("modeled requirement became unknown")
+		}
+		if value == nil {
+			if decoded.RequirePasskey != nil || strings.Contains(string(data), "require_passkey") {
+				t.Fatal("absent requirement did not stay absent")
+			}
+		} else if decoded.RequirePasskey == nil || *decoded.RequirePasskey != *value {
 			t.Fatalf("passkey setting lost: %#v", decoded)
 		}
+	}
+}
+
+func TestConsumerPasskeyRequirementCannotDisappearOnHTTPReadback(t *testing.T) {
+	for _, operation := range []string{"url", "connector", "update"} {
+		t.Run(operation, func(t *testing.T) {
+			version := int64(1)
+			if operation == "update" {
+				version = 2
+			}
+			calls := 0
+			api := doerFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				var sent struct {
+					Policy ConsumerAccessPolicy `json:"consumer_access"`
+				}
+				if err := json.NewDecoder(req.Body).Decode(&sent); err != nil {
+					t.Fatal(err)
+				}
+				if !sent.Policy.RequirePasskey {
+					t.Fatal("request lost passkey requirement")
+				}
+				data := map[string]any{"resource_id": testConnectorID, "crid": testConnectorCRID, "private": true, "status": "active", "target_url": privacyTestTargetURL, "consumer_access": ConsumerAccessPolicy{Mode: "review", Version: version}}
+				status := http.StatusCreated
+				if operation == "connector" {
+					data["type"], data["slug"], data["connector_routing_id"], data["knock_resource_id"] = "tunnel", testConnectorSlug, testConnectorRoutingID, testKnockID
+				}
+				if operation == "update" {
+					status = http.StatusOK
+				}
+				body, err := json.Marshal(map[string]any{"data": data})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+			})
+			client, err := NewClient(BearerToken("lv_test_policy"), WithBaseURL("https://api.example.test"), WithHTTPClient(api))
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy := ConsumerAccessPolicy{Mode: "review", Version: version, RequirePasskey: true}
+			switch operation {
+			case "url":
+				_, err = client.ProtectURL(t.Context(), privacyTestTargetURL, WithConsumerAccess(policy))
+			case "connector":
+				_, err = client.EnsureConnectorResourceWithOptions(t.Context(), testConnectorSlug, WithConsumerAccess(policy))
+			case "update":
+				err = client.UpdateConsumerAccess(t.Context(), testConnectorCRID, 1, policy)
+			}
+			if !errors.Is(err, ErrInvalidAPIResponse) || calls != 1 {
+				t.Fatalf("unconfirmed requirement: calls=%d error=%v", calls, err)
+			}
+		})
 	}
 }

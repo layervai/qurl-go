@@ -19,11 +19,13 @@ policy := qurl.ConsumerAccessPolicy{
 
 Use the same field with `UpdateConsumerAccess` and the next version to change an
 existing policy. Updates replace the policy: keep `RequirePasskey: true` when
-changing other settings if the application must still require it. The API enforces it for email capture, domain, invitation and
-review modes. Review still needs publisher approval. Changing the policy can end
+changing other settings if the application must still require it. The API
+enforces it for email capture, domain, invitation and review modes. Review still needs publisher approval. Changing the policy can end
 access under its previous version. A compatible service is required; an older
 service rejects the new field. Saved `AccessRule` snapshots keep the setting,
-including an explicit false value.
+including an explicit false value. If you put `require_passkey` in an access
+rule's `Unknown` map before upgrading, move it to `RequirePasskey`; writing a
+modeled field through `Unknown` is refused.
 
 Publisher methods are `InviteConsumer`, `ListConsumerInvitations`,
 `ResendConsumerInvitation`, `RevokeConsumerInvitation`, `ListConsumerGrants`,
