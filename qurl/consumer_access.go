@@ -17,14 +17,14 @@ import (
 
 // ConsumerAccessPolicy selects the publisher's private access flow.
 type ConsumerAccessPolicy struct {
+	Mode          string             `json:"mode"`
+	Version       int64              `json:"version"`
+	ContractID    string             `json:"contract_id,omitempty"`
+	Payment       *CRIDPaymentPolicy `json:"payment,omitempty"`
+	EmailDomain   string             `json:"email_domain,omitempty"`
+	AllowedEmails []string           `json:"allowed_emails,omitempty"`
 	// RequirePasskey forbids email-only access in an email-based policy.
-	RequirePasskey bool               `json:"require_passkey,omitempty"`
-	Mode           string             `json:"mode"`
-	Version        int64              `json:"version"`
-	ContractID     string             `json:"contract_id,omitempty"`
-	Payment        *CRIDPaymentPolicy `json:"payment,omitempty"`
-	EmailDomain    string             `json:"email_domain,omitempty"`
-	AllowedEmails  []string           `json:"allowed_emails,omitempty"`
+	RequirePasskey bool `json:"require_passkey,omitempty"`
 	// ApprovalExpiresIn bounds each review approval or key opt-in, such as
 	// "7d" (1h to 365d, in qurl-service's duration grammar). The service
 	// stores whole days or hours in that unit ("1w" and "168h" become "7d")
