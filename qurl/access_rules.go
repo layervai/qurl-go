@@ -46,6 +46,7 @@ type AccessRule struct {
 	EmailDomain       string                `json:"email_domain,omitempty"`
 	AllowedEmails     []string              `json:"allowed_emails,omitempty"`
 	ContractID        string                `json:"contract_id,omitempty"`
+	RequirePasskey    *bool                 `json:"require_passkey,omitempty"`
 	LinkLimits        *AccessRuleLinkLimits `json:"link_limits,omitempty"`
 	ApprovalExpiresIn string                `json:"approval_expires_in,omitempty"`
 	Payment           *AccessRulePayment    `json:"payment,omitempty"`

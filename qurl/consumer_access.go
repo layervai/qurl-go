@@ -23,6 +23,8 @@ type ConsumerAccessPolicy struct {
 	Payment       *CRIDPaymentPolicy `json:"payment,omitempty"`
 	EmailDomain   string             `json:"email_domain,omitempty"`
 	AllowedEmails []string           `json:"allowed_emails,omitempty"`
+	// RequirePasskey forbids email-only access in an email-based policy.
+	RequirePasskey bool `json:"require_passkey,omitempty"`
 	// ApprovalExpiresIn bounds each review approval or key opt-in, such as
 	// "7d" (1h to 365d, in qurl-service's duration grammar). The service
 	// stores whole days or hours in that unit ("1w" and "168h" become "7d")
@@ -39,6 +41,9 @@ var (
 )
 
 func (p ConsumerAccessPolicy) validate() error {
+	if p.RequirePasskey && p.Mode != "email_capture" && p.Mode != "email_domain" && p.Mode != "invite_only" && p.Mode != "review" {
+		return fmt.Errorf("%w: require_passkey needs an email access mode", ErrInvalidResourceRequest)
+	}
 	if p.Version < 1 || p.Version > 9007199254740991 {
 		return fmt.Errorf("%w: invalid consumer policy version", ErrInvalidResourceRequest)
 	}
@@ -224,7 +229,7 @@ func (p ConsumerAccessPolicy) Equal(other ConsumerAccessPolicy) bool {
 // SameDefinition compares every field except Version; approval lifetimes
 // compare in the service's stored form.
 func (p ConsumerAccessPolicy) SameDefinition(other ConsumerAccessPolicy) bool {
-	return p.Mode == other.Mode && p.ContractID == other.ContractID && sameCRIDPayment(p.Payment, other.Payment) && p.EmailDomain == other.EmailDomain &&
+	return p.Mode == other.Mode && p.RequirePasskey == other.RequirePasskey && p.ContractID == other.ContractID && sameCRIDPayment(p.Payment, other.Payment) && p.EmailDomain == other.EmailDomain &&
 		canonicalApprovalExpiresIn(p.ApprovalExpiresIn) == canonicalApprovalExpiresIn(other.ApprovalExpiresIn) && slices.Equal(p.AllowedEmails, other.AllowedEmails)
 }
 

@@ -6,6 +6,27 @@ when creating a resource with `ProtectURL` or qURL Connector. Modes are `keys`,
 to use their existing flow. Change an existing private policy with
 `UpdateConsumerAccess`, the current version, and the next policy version.
 
+For email-based modes, recipients verify their mailbox first. They can continue
+with email access or opt in to save a passkey. Set `RequirePasskey: true` in the
+resource policy to require passkey setup after verification:
+
+```go
+policy := qurl.ConsumerAccessPolicy{
+    Mode: "email_domain", Version: 1, EmailDomain: "example.com",
+    RequirePasskey: true,
+}
+```
+
+Use the same field with `UpdateConsumerAccess` and the next version to change an
+existing policy. Updates replace the policy: keep `RequirePasskey: true` when
+changing other settings if the application must still require it. The API
+enforces it for email capture, domain, invitation and review modes. Review still needs publisher approval. Changing the policy can end
+access under its previous version. A compatible service is required; an older
+service rejects the new field. Saved `AccessRule` snapshots keep the setting,
+including an explicit false value. If you put `require_passkey` in an access
+rule's `Unknown` map before upgrading, move it to `RequirePasskey`; writing a
+modeled field through `Unknown` is refused.
+
 Publisher methods are `InviteConsumer`, `ListConsumerInvitations`,
 `ResendConsumerInvitation`, `RevokeConsumerInvitation`, `ListConsumerGrants`,
 `ApproveConsumerGrant`, `DenyConsumerGrant` and `RevokeConsumerGrant`. Lists return
