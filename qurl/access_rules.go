@@ -40,6 +40,7 @@ const accessRulesPath = "/v1/me/access-rules"
 // setting dropped because it is not understood could share more openly than
 // the rule says. Listing, saving back unchanged and deleting are safe.
 type AccessRule struct {
+	RequirePasskey    *bool                 `json:"require_passkey,omitempty"`
 	ID                string                `json:"id"`
 	Name              string                `json:"name"`
 	Mode              string                `json:"mode"`
