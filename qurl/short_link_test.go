@@ -43,8 +43,8 @@ func TestShortLinkResolutionAndVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The normal opener must still enforce the relay allowlist after resolution.
-	if _, err = EnterPortalWith(t.Context(), short, cfg); err == nil {
-		t.Fatal("bypassed endpoint verification")
+	if _, err = EnterPortalWith(t.Context(), short, cfg); !errors.Is(err, ErrRelayURL) {
+		t.Fatalf("post-resolution relay verification: %v", err)
 	}
 	if calls != 2 {
 		t.Fatalf("unexpected network calls: %d", calls)

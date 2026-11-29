@@ -87,8 +87,8 @@ type portalOpenerConfig struct {
 }
 
 // WithPortalOpenerConfig supplies explicit trust and cell configuration. When
-// omitted, Start resolves the default provider or QURL_DEPLOYMENT. Relay fields
-// are deliberately ignored, and PortalSession is replaced with opener-owned
+// omitted, Start resolves the default provider or QURL_DEPLOYMENT. Relay admission
+// is disabled; HTTPClient remains the resolver transport. PortalSession uses opener-owned
 // state: PortalOpener is native-only and owns one visitor lifecycle.
 func WithPortalOpenerConfig(cfg Config) PortalOpenerOption {
 	return portalOpenerOptionFunc(func(opener *portalOpenerConfig) error {

@@ -1042,3 +1042,8 @@ without another resolver lookup. Close clears the retained link. Short-link
 lookups preserve context cancellation and deadline errors. A custom HTTPDoer
 must not follow 307/308 redirects: doing so would forward the fingerprint bearer
 credential in the POST body to another host.
+
+Fragments beginning with `s<digits>.` are reserved for short credentials on any
+host. `IsCredentialLink` classifies them as credentials, including unsupported
+versions. Ordinary anchors such as `#s1-intro` are unchanged. The first resolver
+lookup shares the opener's total open deadline; a slow lookup can exhaust it.
