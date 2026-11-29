@@ -439,13 +439,46 @@ type portalOpenResult struct {
 	openedAt  time.Time
 }
 
+// resolvedLink retains only fingerprint- and issuer-verified bytes for renewals.
+func (o *PortalOpener) resolvedLink(ctx context.Context, cfg Config) (string, error) {
+	o.mu.RLock()
+	link := o.link
+	o.mu.RUnlock()
+	if !declaresShortLink(link) {
+		return link, nil
+	}
+	original, err := ResolveShortLink(ctx, link, cfg)
+	if err != nil {
+		return "", err
+	}
+	if cfg.ExpectedCRID != "" {
+		_, err = VerifyLinkForCRID(original, cfg.ExpectedCRID, cfg.TrustStore)
+	} else {
+		_, err = VerifyLink(original, cfg.TrustStore)
+	}
+	if err != nil {
+		return "", err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.state == portalOpenerClosed {
+		return "", ErrPortalOpenerClosed
+	}
+	o.link = original
+	return original, nil
+}
+
 func (o *PortalOpener) openPortal(ctx context.Context, cfg Config, expectedTarget string) (*portalOpenResult, error) {
 	// Keep the monotonic reading for all internal lifetime comparisons. UTC is
 	// applied only to the outward health snapshot.
 	startedAt := o.now()
 	openCtx, cancel := context.WithTimeoutCause(ctx, o.openTimeout, ErrPortalOpenTimeout)
 	defer cancel()
-	handle, err := o.open(openCtx, o.link, cfg)
+	link, err := o.resolvedLink(openCtx, cfg)
+	var handle *ResourceHandle
+	if err == nil {
+		handle, err = o.open(openCtx, link, cfg)
+	}
 	if err != nil {
 		if errors.Is(context.Cause(openCtx), ErrPortalOpenTimeout) {
 			return nil, fmt.Errorf("%w: %w", ErrPortalOpenTimeout, err)

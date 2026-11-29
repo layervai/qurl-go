@@ -1,6 +1,7 @@
 package qurl
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestShortLinkResolutionAndVerification(t *testing.T) {
@@ -126,5 +128,62 @@ func TestShortenLinkChecksTheReturnedCommitment(t *testing.T) {
 func TestShortLinkCommitmentVector(t *testing.T) {
 	if shortLinkFingerprint("https://qurl.link/#qv2t1.1.1.1.YQ.Yg.Yw") != "HjzQ4YUb4dPBxs6pSqqdOwlnnQH5YlAAJEBRiQqmzho" {
 		t.Fatal("short-link hash contract changed")
+	}
+}
+
+func TestShortLinkClassificationAndCancellation(t *testing.T) {
+	for link, want := range map[string]bool{
+		"https://qurl.link/#s1." + strings.Repeat("A", 43): true,
+		"https://qurl.link/#s20.invalid":                   true,
+		"https://docs.example.test/page#s1-intro":          false,
+		"https://docs.example.test/page#s3":                false,
+	} {
+		if IsCredentialLink(link) != want {
+			t.Errorf("classification=%v", link)
+		}
+	}
+	for _, deadline := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		if deadline {
+			cancel()
+			ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		} else {
+			cancel()
+		}
+		cfg := Config{HTTPClient: doerFunc(func(req *http.Request) (*http.Response, error) { return nil, req.Context().Err() })}
+		_, err := ResolveShortLink(ctx, "https://qurl.link/#s1."+strings.Repeat("A", 43), cfg)
+		cancel()
+		if !errors.Is(err, ErrShortLink) || !errors.Is(err, ctx.Err()) {
+			t.Fatalf("lost cancellation: %v", err)
+		}
+	}
+}
+
+func TestPortalOpenerRetainsVerifiedShortLink(t *testing.T) {
+	original, trust, _ := generatedAcceptLink(t)
+	calls := 0
+	cfg := Config{TrustStore: trust, HTTPClient: doerFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		raw, _ := json.Marshal(map[string]any{"data": map[string]string{"qurl_link": original}})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+	})}
+	opener, err := NewPortalOpener("https://qurl.link/#s1." + shortLinkFingerprint(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		link, resolveErr := opener.resolvedLink(t.Context(), cfg)
+		if resolveErr != nil || link != original {
+			t.Fatalf("resolve=%v", resolveErr)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("resolved %d times", calls)
+	}
+	if err = opener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if opener.link != "" {
+		t.Fatal("retained closed credential")
 	}
 }

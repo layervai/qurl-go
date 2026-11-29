@@ -1035,3 +1035,10 @@ issuing methods still return full links. `ResolveShortLink` is a low-level
 lookup and hash check, not an issuer verifier or access request. Offline
 `VerifyLink` continues to require a full link. Keep short links, fingerprints
 and resolved originals out of logs.
+
+A `PortalOpener` retains the resolved original after fingerprint and issuer
+verification. Renewals re-verify that original and request admission as usual,
+without another resolver lookup. Close clears the retained link. Short-link
+lookups preserve context cancellation and deadline errors. A custom HTTPDoer
+must not follow 307/308 redirects: doing so would forward the fingerprint bearer
+credential in the POST body to another host.

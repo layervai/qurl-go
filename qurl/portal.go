@@ -77,10 +77,10 @@ type Config struct {
 	// a CRID link request goes through the relay although the Cells it needs
 	// select native UDP for opening links.
 	RelayAllowlist *RelayAllowlist
-	// HTTPClient is the client used for the relay request. Optional; nil uses the
-	// default client. Advanced callers with fixed-egress requirements can supply
-	// their own client. Unused on the native UDP path. A CRID link request is a
-	// relay request and uses it.
+	// HTTPClient handles relay requests and short-link resolution. Nil uses the
+	// default client. Full-link native UDP opens do not use it. Short links need
+	// an HTTPS lookup before either native or relay admission; a CRID request
+	// also uses HTTPS. Custom doers must refuse redirects and omit credentials.
 	HTTPClient HTTPDoer
 	// CRIDLink is where RequestCRIDLinkWith and OpenCRIDWith send a CRID link
 	// request. Optional, and unused by EnterPortalWith. With it nil those two

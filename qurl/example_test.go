@@ -710,3 +710,12 @@ func ExampleConsumerAccessPolicy_SameDefinition() {
 	fmt.Println(sent.SameDefinition(stored), sent.Equal(stored))
 	// Output: true false
 }
+
+func ExampleIsCredentialLink_shortLinks() {
+	// This is a format classifier, not a signature or access check.
+	fmt.Println(qurl.IsCredentialLink("https://qurl.link/#s1.HjzQ4YUb4dPBxs6pSqqdOwlnnQH5YlAAJEBRiQqmzho"))
+	fmt.Println(qurl.IsCredentialLink("https://docs.example.test/guide#s1-intro"))
+	// Output:
+	// true
+	// false
+}

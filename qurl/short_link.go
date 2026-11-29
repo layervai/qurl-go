@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -33,7 +34,16 @@ type ShortLinkConfig struct {
 
 func declaresShortLink(link string) bool {
 	_, fragment, found := strings.Cut(link, "#")
-	return found && len(fragment) >= 2 && fragment[0] == 's' && fragment[1] >= '0' && fragment[1] <= '9'
+	version, _, dot := strings.Cut(fragment, ".")
+	if !found || !dot || len(version) < 2 || version[0] != 's' {
+		return false
+	}
+	for _, digit := range version[1:] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func shortLinkFingerprint(link string) string {
@@ -68,7 +78,7 @@ func shortLinkID(link string, config *ShortLinkConfig) (string, string, error) {
 
 // ResolveShortLink retrieves and checks the exact original link. It does not
 // verify the issuer or request access; EnterPortalWith does both afterwards.
-func ResolveShortLink(ctx context.Context, link string, cfg Config) (string, error) {
+func ResolveShortLink(ctx context.Context, link string, cfg Config) (resolved string, resolveErr error) {
 	if ctx == nil {
 		return "", ErrShortLink
 	}
@@ -81,6 +91,11 @@ func ResolveShortLink(ctx context.Context, link string, cfg Config) (string, err
 	}{id})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	defer func() {
+		if resolveErr != nil && ctx.Err() != nil {
+			resolveErr = fmt.Errorf("%w: %w", ErrShortLink, ctx.Err())
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", ErrShortLink
@@ -141,7 +156,7 @@ func (c *Client) ShortenLink(ctx context.Context, link string) (string, error) {
 		return "", ErrInvalidClientConfig
 	}
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "/" || u.RawQuery != "" || !strings.HasPrefix(u.Fragment, "qv2t1.") || len(link) > shortLinkMaxBytes {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "/" || u.RawQuery != "" || !strings.HasPrefix(link, "https://"+u.Host+"/#qv2t1.") || len(link) > shortLinkMaxBytes {
 		return "", ErrShortLink
 	}
 	var response struct {
