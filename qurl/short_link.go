@@ -78,7 +78,7 @@ func shortLinkID(link string, config *ShortLinkConfig) (string, string, error) {
 
 // ResolveShortLink retrieves and checks the exact original link. It does not
 // verify the issuer or request access; EnterPortalWith does both afterwards.
-func ResolveShortLink(ctx context.Context, link string, cfg Config) (resolved string, resolveErr error) {
+func ResolveShortLink(ctx context.Context, link string, cfg Config) (string, error) {
 	if ctx == nil {
 		return "", ErrShortLink
 	}
@@ -91,11 +91,6 @@ func ResolveShortLink(ctx context.Context, link string, cfg Config) (resolved st
 	}{id})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	defer func() {
-		if resolveErr != nil && ctx.Err() != nil {
-			resolveErr = fmt.Errorf("%w: %w", ErrShortLink, ctx.Err())
-		}
-	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", ErrShortLink
@@ -117,6 +112,9 @@ func ResolveShortLink(ctx context.Context, link string, cfg Config) (resolved st
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
 		}
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%w: %w", ErrShortLink, ctx.Err())
+		}
 		return "", ErrShortLink
 	}
 	if response == nil || response.Body == nil {
@@ -127,7 +125,13 @@ func ResolveShortLink(ctx context.Context, link string, cfg Config) (resolved st
 		return "", ErrShortLink
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, shortLinkMaxBytes*2+1))
-	if err != nil || len(raw) > shortLinkMaxBytes*2 {
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%w: %w", ErrShortLink, ctx.Err())
+		}
+		return "", ErrShortLink
+	}
+	if len(raw) > shortLinkMaxBytes*2 {
 		return "", ErrShortLink
 	}
 	var envelope struct {

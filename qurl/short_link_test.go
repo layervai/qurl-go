@@ -211,3 +211,18 @@ func TestPortalOpenerShortLinkUsesConfiguredResolver(t *testing.T) {
 		t.Fatalf("resolver calls: %d", calls)
 	}
 }
+
+func TestShortLinkCancellationDoesNotHideSubstitution(t *testing.T) {
+	original, _, _ := generatedAcceptLink(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	raw, _ := json.Marshal(map[string]any{"data": map[string]string{"qurl_link": original + "x"}})
+	cfg := Config{HTTPClient: doerFunc(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+	})}
+	_, err := ResolveShortLink(ctx, "https://qurl.link/#s1."+shortLinkFingerprint(original), cfg)
+	if !errors.Is(err, ErrShortLink) || errors.Is(err, context.Canceled) {
+		t.Fatalf("substitution classification: %v", err)
+	}
+}
