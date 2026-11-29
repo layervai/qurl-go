@@ -55,6 +55,9 @@ func ensureQurlPrefix(msg string) string {
 // Provider once and call EnterPortal; Config is the explicit seam for tests and
 // advanced clients.
 type Config struct {
+	// ShortLinks overrides the fixed production short-link resolution endpoints.
+	ShortLinks *ShortLinkConfig
+
 	// RetainNativeSessionForCleanup keeps the original key in the returned handle
 	// for explicit RetireSession calls. Leave false unless the caller owns cleanup.
 	RetainNativeSessionForCleanup bool
@@ -296,6 +299,14 @@ func EnterPortalWith(ctx context.Context, qurlLink string, cfg Config) (*Resourc
 	// that check necessarily happens after verification.
 	if cfg.Cells == nil && cfg.RelayAllowlist == nil {
 		return nil, fmt.Errorf("%w: EnterPortal requires qURL opener config", ErrNotConfigured)
+	}
+
+	if declaresShortLink(qurlLink) {
+		resolved, resolveErr := ResolveShortLink(ctx, qurlLink, cfg)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		qurlLink = resolved
 	}
 
 	// 1+2. Parse the fragment and verify the issuer signature. VerifyLink

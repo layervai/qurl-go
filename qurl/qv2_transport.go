@@ -156,7 +156,7 @@ func IsCredentialLink(link string) bool {
 		return false
 	}
 	hash := strings.IndexByte(link, '#')
-	return hash >= 0 && strings.HasPrefix(link[hash+1:], transportPrefix+".")
+	return hash >= 0 && (strings.HasPrefix(link[hash+1:], transportPrefix+".") || declaresShortLink(link))
 }
 
 type transportField struct {

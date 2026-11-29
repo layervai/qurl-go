@@ -1,0 +1,130 @@
+package qurl
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestShortLinkResolutionAndVerification(t *testing.T) {
+	original, trust, _ := generatedAcceptLink(t)
+	short := "https://qurl.link/#s1." + shortLinkFingerprint(original)
+	if len(short) != 65 {
+		t.Fatalf("length=%d", len(short))
+	}
+	calls := 0
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.String() != "https://api.layerv.ai/v1/short-links/resolve" || req.Method != http.MethodPost || req.Header.Get("Authorization") != "" {
+			t.Fatal("credential sent to unexpected endpoint")
+		}
+		var body struct {
+			Fingerprint string `json:"fingerprint"`
+		}
+		if json.NewDecoder(req.Body).Decode(&body) != nil || body.Fingerprint != shortLinkFingerprint(original) {
+			t.Fatal("wrong fingerprint")
+		}
+		raw, _ := json.Marshal(map[string]any{"data": map[string]string{"qurl_link": original}})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+	})
+	cfg := Config{TrustStore: trust, RelayAllowlist: NewRelayAllowlist([]string{"never-allow.test"}), HTTPClient: doer}
+	got, err := ResolveShortLink(t.Context(), short, cfg)
+	if err != nil || got != original {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, err = VerifyLink(got, trust); err != nil {
+		t.Fatal(err)
+	}
+	// The normal opener must still enforce the relay allowlist after resolution.
+	if _, err = EnterPortalWith(t.Context(), short, cfg); err == nil {
+		t.Fatal("bypassed endpoint verification")
+	}
+	if calls != 2 {
+		t.Fatalf("unexpected network calls: %d", calls)
+	}
+}
+
+func TestShortLinkRejectsSubstitutionAndMalformedResponses(t *testing.T) {
+	original, _, _ := generatedAcceptLink(t)
+	short := "https://qurl.link/#s1." + shortLinkFingerprint(original)
+	for _, value := range []string{original + "x", "https://evil.test/#qv2t1.A.B.C", "https://qurl.link/#s1." + strings.Repeat("A", 43), ""} {
+		t.Run(value[:min(20, len(value))], func(t *testing.T) {
+			raw, _ := json.Marshal(map[string]any{"data": map[string]string{"qurl_link": value}})
+			cfg := Config{HTTPClient: doerFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+			})}
+			if _, err := ResolveShortLink(t.Context(), short, cfg); !errors.Is(err, ErrShortLink) {
+				t.Fatalf("accepted substitution: %v", err)
+			}
+		})
+	}
+	for _, link := range []string{"https://evil.test/#s1." + shortLinkFingerprint(original), short + "=", short[:len(short)-1] + "B", "https://qurl.link/#s2." + shortLinkFingerprint(original)} {
+		cfg := Config{HTTPClient: doerFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("malformed link caused network request")
+			return nil, ErrShortLink
+		})}
+		if _, err := ResolveShortLink(t.Context(), link, cfg); !errors.Is(err, ErrShortLink) {
+			t.Fatalf("accepted malformed link: %v", err)
+		}
+	}
+}
+
+func TestShortLinkDoesNotFollowRedirects(t *testing.T) {
+	calls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Location", "https://evil.test/")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	cfg := Config{HTTPClient: server.Client(), ShortLinks: &ShortLinkConfig{LinkOrigin: "https://qurl.link", ResolverURL: server.URL}}
+	if _, err := ResolveShortLink(t.Context(), "https://qurl.link/#s1."+strings.Repeat("A", 43), cfg); !errors.Is(err, ErrShortLink) {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("followed redirect: %d", calls)
+	}
+}
+
+func TestShortenLinkChecksTheReturnedCommitment(t *testing.T) {
+	original, _, _ := generatedAcceptLink(t)
+	expected := "https://qurl.link/#s1." + shortLinkFingerprint(original)
+	for _, response := range []string{expected, expected + "x"} {
+		t.Run(response[len(response)-4:], func(t *testing.T) {
+			client, err := NewClient(BearerToken("test-key"), WithHTTPClient(doerFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != "/v1/short-links" || req.Header.Get("Authorization") != "Bearer test-key" {
+					t.Fatal("wrong authorized request")
+				}
+				var input struct {
+					Link string `json:"qurl_link"`
+				}
+				if json.NewDecoder(req.Body).Decode(&input) != nil || input.Link != original {
+					t.Fatal("changed original bytes")
+				}
+				raw, _ := json.Marshal(map[string]any{"data": map[string]string{"qurl_link": response}})
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw))), Header: make(http.Header)}, nil
+			})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := client.ShortenLink(t.Context(), original)
+			if response == expected {
+				if err != nil || got != expected {
+					t.Fatalf("shorten: %v", err)
+				}
+			} else if !errors.Is(err, ErrShortLink) {
+				t.Fatal("accepted incorrect commitment")
+			}
+		})
+	}
+}
+
+func TestShortLinkCommitmentVector(t *testing.T) {
+	if shortLinkFingerprint("https://qurl.link/#qv2t1.1.1.1.YQ.Yg.Yw") != "HjzQ4YUb4dPBxs6pSqqdOwlnnQH5YlAAJEBRiQqmzho" {
+		t.Fatal("short-link hash contract changed")
+	}
+}
