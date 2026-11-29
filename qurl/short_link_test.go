@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +186,28 @@ func TestPortalOpenerRetainsVerifiedShortLink(t *testing.T) {
 	}
 	if opener.link != "" {
 		t.Fatal("retained closed credential")
+	}
+}
+
+func TestPortalOpenerShortLinkUsesConfiguredResolver(t *testing.T) {
+	original, trust, _ := generatedAcceptLink(t)
+	calls := 0
+	cfg := Config{TrustStore: trust, Cells: unreachableCellCatalog(t, otherCellKeyB64(t)), HTTPClient: doerFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.String() != "https://api.layerv.ai/v1/short-links/resolve" || r.Header.Get("Authorization") != "" {
+			t.Fatal("unexpected resolver request")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{"qurl_link":` + strconv.Quote(original) + `}}`)), Header: make(http.Header)}, nil
+	})}
+	opener, err := NewPortalOpener("https://qurl.link/#s1."+shortLinkFingerprint(original), WithPortalOpenerConfig(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closePortalOpener(t, opener) })
+	if err = opener.Start(t.Context()); !errors.Is(err, ErrCellNotInCatalog) {
+		t.Fatalf("open: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("resolver calls: %d", calls)
 	}
 }

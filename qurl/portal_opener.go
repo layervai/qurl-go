@@ -426,7 +426,7 @@ func (o *PortalOpener) nativeConfig(ctx context.Context) (Config, error) {
 	// A PortalOpener is never allowed to downgrade to relay HTTP, even when its
 	// caller or deployment also configures a relay allowlist.
 	cfg.RelayAllowlist = nil
-	cfg.HTTPClient = nil
+	// Retain the configured resolver transport; Cells and RelayAllowlist prevent relay fallback.
 	cfg.PortalSession = &o.session
 	return cfg, nil
 }
