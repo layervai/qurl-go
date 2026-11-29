@@ -1015,3 +1015,35 @@ Use the shipped deployment or explicit cell configuration for native opens.
 If your application needs the optional relay-only discovery provider, follow
 the [discovery trust policy](discovery-trust.md) for anchors, rotation, revision
 floors, and its deliberate per-open fetch behavior.
+
+## Short links
+
+`EnterPortal` and `EnterPortalWith` also accept
+`https://qurl.link/#s1.<fingerprint>` short links. They resolve through the fixed
+production API, check the SHA-256 fingerprint of the exact original URL bytes,
+then perform normal issuer, resource identity and NHP admission checks. A hash
+match alone never grants access. Existing full links need no extra lookup.
+
+`Config.ShortLinks` pins a different link origin and resolver URL for Sandbox or
+another explicitly configured environment. Never derive these endpoints from
+received links. The default HTTP client refuses redirects and applies a
+15-second resolution deadline. A custom HTTPDoer must also refuse redirects.
+
+An authenticated resource owner can call `client.ShortenLink(ctx, fullLink)` to
+create a short form; the SDK checks the returned fingerprint locally. Existing
+issuing methods still return full links. `ResolveShortLink` is a low-level
+lookup and hash check, not an issuer verifier or access request. Offline
+`VerifyLink` continues to require a full link. Keep short links, fingerprints
+and resolved originals out of logs.
+
+A `PortalOpener` retains the resolved original after fingerprint and issuer
+verification. Renewals re-verify that original and request admission as usual,
+without another resolver lookup. Close clears the retained link. Short-link
+lookups preserve context cancellation and deadline errors. A custom HTTPDoer
+must not follow 307/308 redirects: doing so would forward the fingerprint bearer
+credential in the POST body to another host.
+
+Fragments beginning with `s<digits>.` are reserved for short credentials on any
+host. `IsCredentialLink` classifies them as credentials, including unsupported
+versions. Ordinary anchors such as `#s1-intro` are unchanged. The first resolver
+lookup shares the opener's total open deadline; a slow lookup can exhaust it.

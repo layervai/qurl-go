@@ -87,8 +87,8 @@ type portalOpenerConfig struct {
 }
 
 // WithPortalOpenerConfig supplies explicit trust and cell configuration. When
-// omitted, Start resolves the default provider or QURL_DEPLOYMENT. Relay fields
-// are deliberately ignored, and PortalSession is replaced with opener-owned
+// omitted, Start resolves the default provider or QURL_DEPLOYMENT. Relay admission
+// is disabled; HTTPClient remains the resolver transport. PortalSession uses opener-owned
 // state: PortalOpener is native-only and owns one visitor lifecycle.
 func WithPortalOpenerConfig(cfg Config) PortalOpenerOption {
 	return portalOpenerOptionFunc(func(opener *portalOpenerConfig) error {
@@ -426,7 +426,7 @@ func (o *PortalOpener) nativeConfig(ctx context.Context) (Config, error) {
 	// A PortalOpener is never allowed to downgrade to relay HTTP, even when its
 	// caller or deployment also configures a relay allowlist.
 	cfg.RelayAllowlist = nil
-	cfg.HTTPClient = nil
+	// Retain the configured resolver transport; Cells and RelayAllowlist prevent relay fallback.
 	cfg.PortalSession = &o.session
 	return cfg, nil
 }
@@ -439,13 +439,46 @@ type portalOpenResult struct {
 	openedAt  time.Time
 }
 
+// resolvedLink retains only fingerprint- and issuer-verified bytes for renewals.
+func (o *PortalOpener) resolvedLink(ctx context.Context, cfg Config) (string, error) {
+	o.mu.RLock()
+	link := o.link
+	o.mu.RUnlock()
+	if !declaresShortLink(link) {
+		return link, nil
+	}
+	original, err := ResolveShortLink(ctx, link, cfg)
+	if err != nil {
+		return "", err
+	}
+	if cfg.ExpectedCRID != "" {
+		_, err = VerifyLinkForCRID(original, cfg.ExpectedCRID, cfg.TrustStore)
+	} else {
+		_, err = VerifyLink(original, cfg.TrustStore)
+	}
+	if err != nil {
+		return "", err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.state == portalOpenerClosed {
+		return "", ErrPortalOpenerClosed
+	}
+	o.link = original
+	return original, nil
+}
+
 func (o *PortalOpener) openPortal(ctx context.Context, cfg Config, expectedTarget string) (*portalOpenResult, error) {
 	// Keep the monotonic reading for all internal lifetime comparisons. UTC is
 	// applied only to the outward health snapshot.
 	startedAt := o.now()
 	openCtx, cancel := context.WithTimeoutCause(ctx, o.openTimeout, ErrPortalOpenTimeout)
 	defer cancel()
-	handle, err := o.open(openCtx, o.link, cfg)
+	link, err := o.resolvedLink(openCtx, cfg)
+	var handle *ResourceHandle
+	if err == nil {
+		handle, err = o.open(openCtx, link, cfg)
+	}
 	if err != nil {
 		if errors.Is(context.Cause(openCtx), ErrPortalOpenTimeout) {
 			return nil, fmt.Errorf("%w: %w", ErrPortalOpenTimeout, err)

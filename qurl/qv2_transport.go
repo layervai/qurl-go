@@ -141,7 +141,7 @@ func decodeTransportFragment(fragment string) (string, error) {
 	return strings.Join([]string{qv2FragmentPrefix, claimsB64, secretB64, sigB64}, "."), nil
 }
 
-// IsCredentialLink reports whether link declares the qv2t1 credential-bearing
+// IsCredentialLink reports whether link declares a qv2t1 or s<digits>. credential-bearing
 // fragment transport. It is intentionally a classifier, not a verifier: a
 // malformed qv2t1 link must still be routed to the fail-closed opener instead
 // of being mistaken for an ordinary URL that is safe to fetch directly.
@@ -156,7 +156,7 @@ func IsCredentialLink(link string) bool {
 		return false
 	}
 	hash := strings.IndexByte(link, '#')
-	return hash >= 0 && strings.HasPrefix(link[hash+1:], transportPrefix+".")
+	return hash >= 0 && (strings.HasPrefix(link[hash+1:], transportPrefix+".") || declaresShortLink(link))
 }
 
 type transportField struct {

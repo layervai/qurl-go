@@ -55,6 +55,9 @@ func ensureQurlPrefix(msg string) string {
 // Provider once and call EnterPortal; Config is the explicit seam for tests and
 // advanced clients.
 type Config struct {
+	// ShortLinks overrides the fixed production short-link resolution endpoints.
+	ShortLinks *ShortLinkConfig
+
 	// RetainNativeSessionForCleanup keeps the original key in the returned handle
 	// for explicit RetireSession calls. Leave false unless the caller owns cleanup.
 	RetainNativeSessionForCleanup bool
@@ -74,10 +77,10 @@ type Config struct {
 	// a CRID link request goes through the relay although the Cells it needs
 	// select native UDP for opening links.
 	RelayAllowlist *RelayAllowlist
-	// HTTPClient is the client used for the relay request. Optional; nil uses the
-	// default client. Advanced callers with fixed-egress requirements can supply
-	// their own client. Unused on the native UDP path. A CRID link request is a
-	// relay request and uses it.
+	// HTTPClient handles relay requests and short-link resolution. Nil uses the
+	// default client. Full-link native UDP opens do not use it. Short links need
+	// an HTTPS lookup before either native or relay admission; a CRID request
+	// also uses HTTPS. Custom doers must refuse redirects and omit credentials.
 	HTTPClient HTTPDoer
 	// CRIDLink is where RequestCRIDLinkWith and OpenCRIDWith send a CRID link
 	// request. Optional, and unused by EnterPortalWith. With it nil those two
@@ -296,6 +299,14 @@ func EnterPortalWith(ctx context.Context, qurlLink string, cfg Config) (*Resourc
 	// that check necessarily happens after verification.
 	if cfg.Cells == nil && cfg.RelayAllowlist == nil {
 		return nil, fmt.Errorf("%w: EnterPortal requires qURL opener config", ErrNotConfigured)
+	}
+
+	if declaresShortLink(qurlLink) {
+		resolved, resolveErr := ResolveShortLink(ctx, qurlLink, cfg)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		qurlLink = resolved
 	}
 
 	// 1+2. Parse the fragment and verify the issuer signature. VerifyLink
