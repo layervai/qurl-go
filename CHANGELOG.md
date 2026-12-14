@@ -8,6 +8,15 @@ and are marked **Breaking** with what to change.
 
 ## Unreleased
 
+- `PortalOpener` sends one `HEAD` of its target with the new session right
+  after each open and renewal. qURL refuses a session whose first request
+  misses its 10-second arrival allowance, so a session left idle until the
+  first `Do` was refused until the next renewal. A refused claim fails the
+  open, so `Ready` now means the session works.
+
+- Raise the root and `awsstore` Go security floor to 1.26.12 for
+  GO-2026-7052 in `net/http/httputil`.
+
 - Direct UDP visitors answer a server cookie challenge with one authenticated
   retry. The retry keeps the same visitor session and signed invitation.
 
