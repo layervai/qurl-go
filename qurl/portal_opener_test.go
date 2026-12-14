@@ -974,6 +974,52 @@ func TestPortalOpenerExpiredAfterBoundedRenewalCanRecoverWithStart(t *testing.T)
 	}
 }
 
+// A renewal is a new session with its own arrival allowance, so it must be
+// claimed with the renewed cookie before any caller request.
+func TestPortalOpenerRenewalClaimsNewSession(t *testing.T) {
+	const renewedToken = "e30.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+	var mu sync.Mutex
+	var claims []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		cookie, err := req.Cookie(qurlVsessionCookieName)
+		if req.Method != http.MethodHead || req.URL.Path != "/fixed" || err != nil {
+			t.Errorf("unexpected request %s %s cookie err=%v", req.Method, req.URL.Path, err)
+			return
+		}
+		mu.Lock()
+		claims = append(claims, cookie.Value)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	link, cfg := portalOpenerFixture(t)
+	opener, err := NewPortalOpener(link, WithPortalOpenerConfig(cfg), WithPortalOpenerHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.renewalLead = func(time.Duration) time.Duration { return 9990 * time.Millisecond }
+	opener.renewalMinimumGap = time.Millisecond
+	var opens atomic.Int32
+	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
+		if opens.Add(1) == 1 {
+			return portalTestHandle(server.URL+"/fixed", testAuthProviderToken, 10, 41), nil
+		}
+		return portalTestHandle(server.URL+"/fixed", renewedToken, 60, 42), nil
+	}
+	if err := opener.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPortalCondition(t, time.Second, func() bool {
+		return opens.Load() == 2 && time.Until(opener.Health().ExpiresAt) > 30*time.Second
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{testAuthProviderToken, renewedToken}; !reflect.DeepEqual(claims, want) {
+		t.Fatalf("claims = %q, want one per open with that open's cookie %q", claims, want)
+	}
+}
+
 func TestPortalOpenerSuccessfulRenewalAtomicallyReplacesCachedHandle(t *testing.T) {
 	const renewedToken = "e30.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
 	var receivedToken atomic.Value

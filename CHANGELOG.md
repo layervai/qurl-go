@@ -12,7 +12,8 @@ and are marked **Breaking** with what to change.
   after each open and renewal. qURL refuses a session whose first request
   misses its 10-second arrival allowance, so a session left idle until the
   first `Do` was refused until the next renewal. A refused claim fails the
-  open, so `Ready` now means the session works.
+  open, so `Ready` now means the session works. Expect that `HEAD` at the
+  target about once an hour; a backend that routes `HEAD` to `GET` sees it.
 
 - Raise the root and `awsstore` Go security floor to 1.26.12 for
   GO-2026-7052 in `net/http/httputil`.
