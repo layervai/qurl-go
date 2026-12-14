@@ -80,8 +80,11 @@ and do not provide a supported operation to erase those copies explicitly.
 
 Use `PortalOpener` when a service repeatedly calls one protected target. It is
 native-UDP-only and is bound to the exact target URL in the first authenticated
-NHP ACK. `Start` opens the visitor session and starts proactive renewal. `Do`
-uses only the cached handle. It does not open a portal, read deployment data,
+NHP ACK. `Start` opens the visitor session and starts proactive renewal. Each
+open, including each renewal, then sends one `HEAD` request for the target:
+qURL refuses a session whose first request misses its 10-second arrival
+allowance, so the opener cannot leave a new session idle until the first `Do`.
+`Do` uses only the cached handle. It does not open a portal, read deployment data,
 resolve a qURL, mint, list, retry, or sleep on the request path.
 
 ```go

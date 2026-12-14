@@ -120,9 +120,10 @@ func WithPortalOpenerHTTPClient(client *http.Client) PortalOpenerOption {
 	})
 }
 
-// WithPortalOpenerOpenTimeout sets the deadline for each native NHP open,
-// including the synchronous first Start and background renewal attempts. The
-// value must be positive and no more than 60 seconds. The default is 15 seconds.
+// WithPortalOpenerOpenTimeout sets the deadline for each native NHP open and
+// its session-claim request, including the synchronous first Start and
+// background renewal attempts. The value must be positive and no more than 60
+// seconds. The default is 15 seconds.
 func WithPortalOpenerOpenTimeout(timeout time.Duration) PortalOpenerOption {
 	return portalOpenerOptionFunc(func(opener *portalOpenerConfig) error {
 		if timeout <= 0 || timeout > portalOpenTimeoutMax {
@@ -233,6 +234,7 @@ type PortalOpener struct {
 	closeDone        chan struct{}
 
 	open              portalOpenFunc
+	claim             func(context.Context, *ResourceHandle) error
 	now               func() time.Time
 	openTimeout       time.Duration
 	renewalLead       func(time.Duration) time.Duration
@@ -257,7 +259,7 @@ func NewPortalOpener(qurlLink string, options ...PortalOpenerOption) (*PortalOpe
 		}
 	}
 	lifecycle, cancel := context.WithCancel(context.Background())
-	return &PortalOpener{
+	opener := &PortalOpener{
 		link:              qurlLink,
 		explicitConfig:    cfg.explicitConfig,
 		httpClient:        *cfg.httpClient,
@@ -273,14 +275,41 @@ func NewPortalOpener(qurlLink string, options ...PortalOpenerOption) (*PortalOpe
 		renewalMinimumGap: portalRenewalMinimumGap,
 		retryInitial:      portalRetryInitialDelay,
 		retryMaximum:      portalRetryMaximumDelay,
-	}, nil
+	}
+	opener.claim = opener.claimSession
+	return opener, nil
+}
+
+// claimSession makes the first protected request right after each open. qURL
+// refuses a session whose first authorized request misses its 10-second
+// arrival allowance for that session's whole lifetime, so a session left idle
+// until a later Do would never work. A HEAD of the exact target is that first
+// request. Any HTTP response means the edge authorized it; the edge refuses by
+// resetting the connection, which fails the open, so Ready means usable.
+func (o *PortalOpener) claimSession(ctx context.Context, handle *ResourceHandle) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, handle.ResourceURL, nil)
+	if err != nil {
+		return err
+	}
+	if err := handle.AuthorizeContentRequest(req); err != nil {
+		return err
+	}
+	client := o.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("qurl: claim portal session: %w", err)
+	}
+	return response.Body.Close()
 }
 
 // Start synchronously obtains the first native NHP session and starts proactive
-// renewal. Each open is bounded by the configured open timeout and returns
-// ErrPortalOpenTimeout if that timeout expires. Concurrent calls share one
-// initial open and its first caller's context, so cancellation or expiration of
-// that context cancels the shared attempt without recording a platform failure.
+// renewal. Each open, including each renewal, sends one HEAD request for the
+// target so the session starts within qURL's arrival allowance. Each open is
+// bounded by the configured open timeout and returns ErrPortalOpenTimeout if
+// that timeout expires. Concurrent calls share one initial open and its first
+// caller's context, so cancellation or expiration of that context cancels the
+// shared attempt without recording a platform failure.
 // Call Start from service lifecycle code, not a request-scoped goroutine. A
 // failed Start can be retried. Start is idempotent while the cached handle is
 // usable, and it is the explicit single-flight recovery path after bounded
@@ -507,6 +536,14 @@ func (o *PortalOpener) openPortal(ctx context.Context, cfg Config, expectedTarge
 	openedAt := o.now()
 	if !openedAt.Before(expiresAt) {
 		return nil, fmt.Errorf("%w: opener handle expired before installation", ErrMalformedReply)
+	}
+	if o.claim != nil {
+		if err := o.claim(openCtx, handle); err != nil {
+			if errors.Is(context.Cause(openCtx), ErrPortalOpenTimeout) {
+				return nil, fmt.Errorf("%w: %w", ErrPortalOpenTimeout, err)
+			}
+			return nil, err
+		}
 	}
 	renewAt := expiresAt.Add(-o.renewalLead(lifetime))
 	minimumRenewAt := openedAt.Add(o.renewalMinimumGap)
