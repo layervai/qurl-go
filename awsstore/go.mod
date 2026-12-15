@@ -23,7 +23,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.0
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.82.1
 	github.com/aws/smithy-go v1.28.9 // indirect
-	github.com/layervai/qurl-go v0.26.2
+	github.com/layervai/qurl-go v0.32.0
 )
 
 require (

@@ -276,6 +276,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test against the published SDK without workspace overrides
+        run: GOWORK=off go test ./...
+
       - name: go vet
         run: go vet ./...
 
