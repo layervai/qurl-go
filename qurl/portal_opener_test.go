@@ -102,6 +102,7 @@ func TestPortalOpenerStartCachesHandleAndDoDoesNotOpen(t *testing.T) {
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	target := server.URL + "/internal/v1/delegated-mint-capabilities"
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		opens.Add(1)
 		return portalTestHandle(target, testAuthProviderToken, 60, 9), nil
@@ -157,6 +158,7 @@ func TestPortalOpenerDoDescendantEncodesSegmentsWithoutOpening(t *testing.T) {
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		opens.Add(1)
 		return portalTestHandle(server.URL+"/api/detect/?tenant=x", testAuthProviderToken, 60, 10), nil
@@ -194,6 +196,7 @@ func TestPortalOpenerDoDescendantRejectsUnsafeSegmentsAndBuilderChanges(t *testi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle(server.URL+"/api/detect", testAuthProviderToken, 60, 11), nil
 	}
@@ -287,6 +290,7 @@ func TestPortalOpenerOpenTimeoutBoundsStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(ctx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -315,6 +319,7 @@ func TestPortalOpenerCallerCanceledStartDoesNotRecordPlatformFailure(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(ctx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -348,6 +353,7 @@ func TestPortalOpenerCallerDeadlineDoesNotRecordPlatformFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(ctx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -386,6 +392,7 @@ func TestPortalOpenerCallerCanceledRecoveryPreservesFailureHealth(t *testing.T) 
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	platformErr := errors.New("platform unavailable")
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) { return nil, platformErr }
 	if err := opener.Start(t.Context()); !errors.Is(err, platformErr) {
 		t.Fatalf("initial Start = %v, want platform failure", err)
@@ -414,6 +421,7 @@ func TestPortalOpenerCallerDeadlineRecoveryPreservesFailureHealth(t *testing.T) 
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	platformErr := errors.New("platform unavailable")
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) { return nil, platformErr }
 	if err := opener.Start(t.Context()); !errors.Is(err, platformErr) {
 		t.Fatalf("initial Start = %v, want platform failure", err)
@@ -444,6 +452,7 @@ func TestPortalOpenerCallerDeadlineDoesNotMaskSDKTimeout(t *testing.T) {
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	callerCtx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
+	opener.claim = nil
 	opener.open = func(openCtx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		<-openCtx.Done()
 		<-callerCtx.Done() // Make the caller deadline race with the completed SDK timeout.
@@ -512,6 +521,7 @@ func TestPortalOpenerOpenTimeoutBoundsBackgroundRenewal(t *testing.T) {
 	renewalErr := make(chan error, 1)
 	renewalElapsed := make(chan time.Duration, 1)
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(ctx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 92), nil
@@ -574,6 +584,7 @@ func TestPortalOpenerStartRejectsMissingTrustAndIncompleteHandles(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
+			opener.claim = nil
 			opener.open = func(context.Context, string, Config) (*ResourceHandle, error) { return handle, nil }
 			if err := opener.Start(t.Context()); !errors.Is(err, ErrMalformedReply) {
 				t.Fatalf("Start error = %v, want ErrMalformedReply", err)
@@ -612,6 +623,7 @@ func TestPortalOpenerKeepsInternalDeadlinesMonotonic(t *testing.T) {
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	now := time.Now()
 	opener.now = func() time.Time { return now }
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 91), nil
 	}
@@ -658,6 +670,7 @@ func TestPortalOpenerSuccessfulOpenCannotScheduleBackToBackRenewal(t *testing.T)
 			openedAt := startedAt.Add(test.openLatency)
 			current := startedAt
 			opener.now = func() time.Time { return current }
+			opener.claim = nil
 			opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 				current = openedAt
 				return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 20, 93), nil
@@ -723,6 +736,7 @@ func TestPortalOpenerConcurrentStartIsSingleFlight(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			close(entered)
@@ -763,6 +777,7 @@ func TestPortalOpenerRenewalUsesFullWindowAndStopsAtExpiry(t *testing.T) {
 	opener.retryInitial = 10 * time.Millisecond
 	opener.retryMaximum = 20 * time.Millisecond
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 3, 12), nil
@@ -815,6 +830,7 @@ func TestPortalOpenerStartReturnsWhenLateRenewalRestoresReadiness(t *testing.T) 
 	renewalEntered := make(chan struct{})
 	releaseRenewal := make(chan struct{})
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 22), nil
@@ -863,6 +879,7 @@ func TestPortalOpenerExpiredAfterBoundedRenewalCanRecoverWithStart(t *testing.T)
 	recoveryEntered := make(chan struct{})
 	releaseRecovery := make(chan struct{})
 	recoveryErr := errors.New("scripted explicit recovery failure")
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 2, 20), nil
@@ -957,6 +974,52 @@ func TestPortalOpenerExpiredAfterBoundedRenewalCanRecoverWithStart(t *testing.T)
 	}
 }
 
+// A renewal is a new session with its own arrival allowance, so it must be
+// claimed with the renewed cookie before any caller request.
+func TestPortalOpenerRenewalClaimsNewSession(t *testing.T) {
+	const renewedToken = "e30.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+	var mu sync.Mutex
+	var claims []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		cookie, err := req.Cookie(qurlVsessionCookieName)
+		if req.Method != http.MethodHead || req.URL.Path != "/fixed" || err != nil {
+			t.Errorf("unexpected request %s %s cookie err=%v", req.Method, req.URL.Path, err)
+			return
+		}
+		mu.Lock()
+		claims = append(claims, cookie.Value)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	link, cfg := portalOpenerFixture(t)
+	opener, err := NewPortalOpener(link, WithPortalOpenerConfig(cfg), WithPortalOpenerHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.renewalLead = func(time.Duration) time.Duration { return 9990 * time.Millisecond }
+	opener.renewalMinimumGap = time.Millisecond
+	var opens atomic.Int32
+	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
+		if opens.Add(1) == 1 {
+			return portalTestHandle(server.URL+"/fixed", testAuthProviderToken, 10, 41), nil
+		}
+		return portalTestHandle(server.URL+"/fixed", renewedToken, 60, 42), nil
+	}
+	if err := opener.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForPortalCondition(t, time.Second, func() bool {
+		return opens.Load() == 2 && time.Until(opener.Health().ExpiresAt) > 30*time.Second
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{testAuthProviderToken, renewedToken}; !reflect.DeepEqual(claims, want) {
+		t.Fatalf("claims = %q, want one per open with that open's cookie %q", claims, want)
+	}
+}
+
 func TestPortalOpenerSuccessfulRenewalAtomicallyReplacesCachedHandle(t *testing.T) {
 	const renewedToken = "e30.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
 	var receivedToken atomic.Value
@@ -982,6 +1045,7 @@ func TestPortalOpenerSuccessfulRenewalAtomicallyReplacesCachedHandle(t *testing.
 	var sessionMu sync.Mutex
 	var sessions []*PortalSession
 	target := server.URL + "/fixed"
+	opener.claim = nil
 	opener.open = func(_ context.Context, _ string, openCfg Config) (*ResourceHandle, error) {
 		sessionMu.Lock()
 		sessions = append(sessions, openCfg.PortalSession)
@@ -1033,6 +1097,7 @@ func TestPortalOpenerRenewalRefusesChangedAuthenticatedTarget(t *testing.T) {
 	opener.retryInitial = time.Millisecond
 	opener.retryMaximum = time.Millisecond
 	var opens atomic.Int32
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		if opens.Add(1) == 1 {
 			return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 2, 13), nil
@@ -1087,6 +1152,7 @@ func TestPortalOpenerCanonicalizesAuthenticatedTargetBeforeReady(t *testing.T) {
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	rawTarget := server.URL + "/reports/Q3 summary"
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle(rawTarget, testAuthProviderToken, 60, 30), nil
 	}
@@ -1124,6 +1190,7 @@ func TestPortalOpenerDoPinsExactTargetAndWireHost(t *testing.T) {
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
 	target := server.URL + "/fixed"
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle(target, testAuthProviderToken, 60, 15), nil
 	}
@@ -1175,6 +1242,7 @@ func TestPortalOpenerDoClosesBuilderBodyWhenBuilderReturnsError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle(server.URL+"/fixed", testAuthProviderToken, 60, 15), nil
 	}
@@ -1238,6 +1306,7 @@ func TestPortalOpenerRedirectPolicies(t *testing.T) {
 			}
 			t.Cleanup(func() { closePortalOpener(t, opener) })
 			target := origin.URL + path
+			opener.claim = nil
 			opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 				return portalTestHandle(target, testAuthProviderToken, 60, 16), nil
 			}
@@ -1369,6 +1438,7 @@ func TestPortalOpenerDoKeepsResponseBodyContextAlive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://portal.example/content", testAuthProviderToken, 60, 18), nil
 	}
@@ -1403,6 +1473,7 @@ func TestPortalOpenerCloseCancelsResponseBodyRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://portal.example/content", testAuthProviderToken, 60, 19), nil
 	}
@@ -1439,6 +1510,7 @@ func TestPortalOpenerCloseRaceDiscardsSuccessfulTransportResponse(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://portal.example/content", testAuthProviderToken, 60, 20), nil
 	}
@@ -1487,6 +1559,7 @@ func TestPortalOpenerCloseCancelsRequestBeforeRedirect(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { closePortalOpener(t, opener) })
+			opener.claim = nil
 			opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 				return portalTestHandle("https://portal.example/start", testAuthProviderToken, 60, 16), nil
 			}
@@ -1561,14 +1634,19 @@ func TestPortalOpenerRequiresNativeCatalogBeforeParsingLink(t *testing.T) {
 func TestPortalOpenerRealNativeLoopbackToProtectedHTTP(t *testing.T) {
 	var contentRequests atomic.Int32
 	var deniedRequests atomic.Int32
+	var claimRequests atomic.Int32
 	content := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost || req.URL.Path != "/internal/v1/delegated-mint-capabilities" {
+		if (req.Method != http.MethodPost && req.Method != http.MethodHead) || req.URL.Path != "/internal/v1/delegated-mint-capabilities" {
 			t.Errorf("content request = %s %s", req.Method, req.URL.Path)
 		}
 		cookie, err := req.Cookie(qurlVsessionCookieName)
 		if err != nil || cookie.Value != testAuthProviderToken {
 			deniedRequests.Add(1)
 			http.Error(w, "NHP admission required", http.StatusForbidden)
+			return
+		}
+		if req.Method == http.MethodHead {
+			claimRequests.Add(1)
 			return
 		}
 		contentRequests.Add(1)
@@ -1647,6 +1725,9 @@ func TestPortalOpenerRealNativeLoopbackToProtectedHTTP(t *testing.T) {
 	if err := opener.Start(t.Context()); err != nil {
 		t.Fatalf("native Start: %v", err)
 	}
+	if claimRequests.Load() != 1 {
+		t.Fatalf("session claims during Start = %d, want 1", claimRequests.Load())
+	}
 	resp, err := opener.Do(t.Context(), func(authenticatedTarget *url.URL) (*http.Request, error) {
 		return http.NewRequestWithContext(t.Context(), http.MethodPost, authenticatedTarget.String(), strings.NewReader(`{"issue":true}`))
 	}, RejectPortalRedirects())
@@ -1674,6 +1755,7 @@ func TestPortalOpenerHealthAndFormattingDoNotExposeSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://r_secret.qurl.site/private", testAuthProviderToken, 60, 17), nil
 	}
@@ -1699,6 +1781,7 @@ func TestPortalOpenerCloseCancelsStartAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	entered := make(chan struct{})
+	opener.claim = nil
 	opener.open = func(ctx context.Context, _ string, _ Config) (*ResourceHandle, error) {
 		close(entered)
 		<-ctx.Done()
@@ -1742,6 +1825,7 @@ func TestPortalOpenerCloseClearsHealthLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 24), nil
 	}
@@ -1768,6 +1852,7 @@ func TestPortalOpenerRenewLoopUnexpectedExitDegrades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		return portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 23), nil
 	}
@@ -1804,6 +1889,7 @@ func TestPortalOpenerCloseRaceClearsUninstalledBearer(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	returnedHandle := portalTestHandle("https://r_test.qurl.site/fixed", testAuthProviderToken, 60, 22)
+	opener.claim = nil
 	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
 		close(entered)
 		<-release
@@ -1849,5 +1935,77 @@ func TestPortalOpenerDoBeforeStartReturnsImmediately(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
 		t.Fatalf("Do before Start blocked for %s", elapsed)
+	}
+}
+
+// qURL refuses a session for its whole lifetime when its first authorized
+// request misses the 10-second arrival allowance, so Start must make that
+// request itself instead of leaving the session idle until the first Do.
+func TestPortalOpenerStartClaimsSessionBeforeFirstDo(t *testing.T) {
+	type seen struct{ method, path, cookie string }
+	var mu sync.Mutex
+	var requests []seen
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		cookie, _ := req.Cookie(qurlVsessionCookieName)
+		value := ""
+		if cookie != nil {
+			value = cookie.Value
+		}
+		mu.Lock()
+		requests = append(requests, seen{req.Method, req.URL.Path, value})
+		mu.Unlock()
+		http.Redirect(w, req, "/elsewhere", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+
+	link, cfg := portalOpenerFixture(t)
+	opener, err := NewPortalOpener(link, WithPortalOpenerConfig(cfg), WithPortalOpenerHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closePortalOpener(t, opener) })
+	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
+		return portalTestHandle(server.URL+"/fixed", testAuthProviderToken, 60, 31), nil
+	}
+	if err := opener.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if health := opener.Health(); !health.Ready {
+		t.Fatalf("health after Start = %#v", health)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// One HEAD of the exact target; the redirect is not followed.
+	want := []seen{{http.MethodHead, "/fixed", testAuthProviderToken}}
+	if !reflect.DeepEqual(requests, want) {
+		t.Fatalf("requests during Start = %#v, want %#v", requests, want)
+	}
+}
+
+func TestPortalOpenerRefusedClaimFailsStart(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		// The qURL edge refuses an unauthorized request by dropping the connection.
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(server.Close)
+
+	link, cfg := portalOpenerFixture(t)
+	opener, err := NewPortalOpener(link, WithPortalOpenerConfig(cfg), WithPortalOpenerHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closePortalOpener(t, opener) })
+	handle := portalTestHandle(server.URL+"/fixed", testAuthProviderToken, 60, 32)
+	opener.open = func(context.Context, string, Config) (*ResourceHandle, error) {
+		return handle, nil
+	}
+	if err := opener.Start(t.Context()); err == nil {
+		t.Fatal("Start succeeded after the edge refused the session")
+	}
+	if health := opener.Health(); health.Ready || health.LastFailureClass != PortalOpenerFailureOpen {
+		t.Fatalf("health after refused claim = %#v", health)
+	}
+	if handle.authProviderToken != "" {
+		t.Fatal("refused claim kept the session credential")
 	}
 }
