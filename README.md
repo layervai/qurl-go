@@ -821,3 +821,11 @@ for error classes, decompression, cursor recovery and memory bounds.
 ## License
 
 [MIT](LICENSE) © LayerV AI
+
+### Managed HTTPS connections
+
+The default Go API, discovery, short-link and portal clients require TLS 1.3
+with X25519MLKEM768 on the managed hosts in `hybridhttp`. A classical-only
+TLS inspection proxy on these routes will stop the connection before HTTP
+credentials are sent. Custom origins keep the normal Go transport policy.
+Applications that supply their own HTTP client control its TLS settings.

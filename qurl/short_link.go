@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/layervai/qurl-go/hybridhttp"
 )
 
 const (
@@ -99,7 +101,7 @@ func ResolveShortLink(ctx context.Context, link string, cfg Config) (string, err
 	req.Header.Set("Accept", "application/json")
 	client := cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second, CheckRedirect: refuseRedirects}
+		client = &http.Client{Transport: hybridhttp.Transport{}, Timeout: 15 * time.Second, CheckRedirect: refuseRedirects}
 	}
 	if concrete, ok := client.(*http.Client); ok {
 		clone := *concrete

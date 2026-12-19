@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/layervai/qurl-go/hybridhttp"
 )
 
 // HTTP-backed manifest fetcher. Kept in the qurl layer so the crypto core stays
@@ -38,6 +40,7 @@ const defaultFetchTimeout = 30 * time.Second
 // application that genuinely needs a CDN hop injects its own Client with a
 // redirect behavior it controls.
 var defaultFetchClient = &http.Client{
+	Transport:     hybridhttp.Transport{},
 	Timeout:       defaultFetchTimeout,
 	CheckRedirect: refuseRedirects,
 }
