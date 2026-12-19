@@ -42,6 +42,7 @@ func strict() *http.Transport {
 
 var shared = sync.OnceValue(strict)
 
+// RoundTrip applies the TLS policy for each request destination.
 func (t Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if managed(r.URL.Hostname()) {
 		if r.URL.Scheme != "https" {

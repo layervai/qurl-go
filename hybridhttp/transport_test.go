@@ -12,20 +12,23 @@ func TestBoundary(t *testing.T) {
 	if !managed("API.LayerV.AI.") || managed("api.layerv.ai.example.org") || managed("customer.example") {
 		t.Fatal("wrong host classification")
 	}
-	r, _ := http.NewRequest("GET", "http://api.layerv.ai", nil)
-	if _, err := (Transport{}).RoundTrip(r); err == nil {
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://api.layerv.ai", nil)
+	if resp, err := (Transport{}).RoundTrip(r); err == nil {
+		resp.Body.Close()
 		t.Fatal("cleartext allowed")
 	}
 }
+
 func TestNegotiation(t *testing.T) {
 	for _, g := range []tls.CurveID{tls.X25519, tls.X25519MLKEM768} {
 		var received atomic.Bool
-		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { received.Store(true) }))
+		s := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { received.Store(true) }))
 		s.TLS = &tls.Config{CurvePreferences: []tls.CurveID{g}}
 		s.StartTLS()
 		tr := strict()
 		tr.TLSClientConfig.RootCAs = s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-		r, err := (&http.Client{Transport: tr}).Get(s.URL)
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.URL, nil)
+		r, err := (&http.Client{Transport: tr}).Do(req)
 		if err == nil {
 			r.Body.Close()
 		}
