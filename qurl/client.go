@@ -22,6 +22,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/layervai/qurl-go/crid"
+
+	"github.com/layervai/qurl-go/hybridhttp"
 )
 
 const (
@@ -33,6 +35,7 @@ const (
 )
 
 var defaultAPIHTTPClient = &http.Client{
+	Transport:     hybridhttp.Transport{},
 	Timeout:       defaultAPIHTTPTimeout,
 	CheckRedirect: refuseRedirects,
 }

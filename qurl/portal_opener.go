@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/layervai/qurl-go/hybridhttp"
 )
 
 const (
@@ -249,7 +251,7 @@ func NewPortalOpener(qurlLink string, options ...PortalOpenerOption) (*PortalOpe
 	if strings.TrimSpace(qurlLink) == "" {
 		return nil, fmt.Errorf("%w: empty qURL", ErrNotConfigured)
 	}
-	cfg := portalOpenerConfig{httpClient: &http.Client{}, openTimeout: portalOpenTimeout}
+	cfg := portalOpenerConfig{httpClient: &http.Client{Transport: hybridhttp.Transport{}}, openTimeout: portalOpenTimeout}
 	for _, option := range options {
 		if option == nil {
 			return nil, fmt.Errorf("%w: nil PortalOpenerOption", ErrNotConfigured)

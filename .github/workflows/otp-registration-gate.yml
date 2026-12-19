@@ -87,6 +87,7 @@ env:
     crid/**
     internal/**
     relayknock/**
+    hybridhttp/**
     tests/e2e/nativeudp/**
     .github/workflows/otp-registration-gate.yml
     go.mod
