@@ -529,7 +529,13 @@ func TestCheckCRIDLinkConfig(t *testing.T) {
 			// The request agrees. With a usable configuration it gets as far as
 			// the relay, which this transport fails. Otherwise it returns the
 			// same error and sends nothing.
-			_, requestErr := RequestCRIDLink(t.Context(), held)
+			// The managed TLS transport deliberately ignores http.DefaultTransport.
+			// Inject the capturing client before any valid request can leave the process.
+			cfg, requestErr := resolveDefaultConfig(t.Context())
+			if requestErr == nil {
+				cfg.HTTPClient = &http.Client{Transport: transport}
+				_, requestErr = RequestCRIDLinkWith(t.Context(), held, cfg)
+			}
 			if canSend {
 				var relayErr *RelayError
 				if !errors.As(requestErr, &relayErr) || transport.gotURL == "" {
