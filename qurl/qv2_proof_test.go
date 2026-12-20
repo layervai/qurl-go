@@ -78,3 +78,13 @@ func TestIssuerProof(t *testing.T) {
 	check(strict, link, true)
 	check(pin(store, key.PublicKey()), link, false)
 }
+
+func TestIssuerProofProductionPin(t *testing.T) {
+	t.Setenv(EnvDeploymentPath, "invalid-override")
+	if _, err := ProductionTrustStoreWithProof(nil); !errors.Is(err, ErrSignature) {
+		t.Fatal("missing detached proof must fail")
+	}
+	if _, err := ProductionTrustStoreWithProof(make([]byte, mldsa.MLDSA65().SignatureSize())); err != nil {
+		t.Fatal(err)
+	}
+}

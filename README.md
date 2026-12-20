@@ -849,3 +849,43 @@ Use `qurl.VerifyLink(link, strict)` for offline signature checks only.
 Both paths require the existing issuer signature and the proof. Reject
 missing proofs and failed checks. Never retry with the original store.
 Offline checks cannot establish current revocation or remaining uses.
+
+For LayerV production, request `include_issuer_proof: true` on an individual
+link create or mint request. Decode `data.issuer_proof_v1` with standard
+base64. Older deployments may omit this field. Use a trusted SDK release
+to obtain the production keys. This helper ignores deployment overrides.
+
+```go
+proof, err := base64.StdEncoding.DecodeString(encodedProof)
+if err != nil {
+    return err
+}
+store, err := qurl.ProductionTrustStoreWithProof(proof)
+if err != nil {
+    return err
+}
+_, err = qurl.VerifyLinkForCRID(link, expectedCRID, store)
+return err
+```
+
+Supply the expected CRID from a trusted source. Never log the link.
+A key change requires a new trusted pin. Install the updated SDK before
+the issuer switches keys. Retain old pins for outstanding links.
+
+#### Issuer proof v1
+
+Verify the existing v2 signature first. Use the exact encoded claims and
+issuer signature from the decoded fragment. Build the following sequence
+in order. Prefix each of the four strings with its byte length as an
+unsigned 64-bit big-endian integer.
+
+1. Encoded claims
+2. Encoded issuer signature
+3. The `resource_public_key_b64` claim as encoded
+4. Lowercase hexadecimal SHA-256 of the decoded `qurl_user_public_key_b64` bytes
+
+Append the positive `iat` value as an unsigned 64-bit big-endian integer.
+Hash this sequence with SHA-512. The ML-DSA-65 message is the ASCII string
+`layerv/qurl-v2/issuer-resource-proof/v1`, one zero byte, and the 64 raw
+digest bytes. Verify with an empty context. The proof covers issuer and
+resource identity. Session authorization still requires online admission.
