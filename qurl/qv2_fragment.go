@@ -121,7 +121,13 @@ func (f *Fragment) verify(ts *TrustStore) error {
 	if err != nil {
 		return fmt.Errorf("sig part: %w", err)
 	}
-	return verifyRawSignature(pub, f.ClaimsB64, sig)
+	if err := verifyRawSignature(pub, f.ClaimsB64, sig); err != nil {
+		return err
+	}
+	if ts.checkProof != nil {
+		return ts.checkProof(f)
+	}
+	return nil
 }
 
 // VerifyLink extracts the fragment from a full qURL link and

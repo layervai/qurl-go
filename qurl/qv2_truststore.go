@@ -20,7 +20,8 @@ import (
 // verifying. Retiring a kid means removing it from the published map; from that
 // point publicKeyForKID returns ErrUnknownKID for it.
 type TrustStore struct {
-	keys map[string]*ecdsa.PublicKey
+	keys       map[string]*ecdsa.PublicKey
+	checkProof func(*Fragment) error
 }
 
 // NewTrustStore builds a trust store from a kid -> public key map. The map is
