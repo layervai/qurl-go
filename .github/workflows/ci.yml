@@ -92,6 +92,12 @@ jobs:
           path: coverage.txt
           if-no-files-found: error
 
+      # Exercise the optional ML-DSA verifier without raising the SDK floor.
+      - name: Verify detached issuer proofs
+        env:
+          GOTOOLCHAIN: go1.27.4
+        run: go test -race ./qurl -run TestIssuerProof -count=1
+
   # Additional operating systems for the parts of the SDK whose behaviour is
   # actually OS-dependent. This is a SEPARATE job on purpose: the required
   # context is the literal string "vet + test -race", so matrixing that job

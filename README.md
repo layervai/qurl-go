@@ -829,3 +829,23 @@ with X25519MLKEM768 on the managed hosts in `hybridhttp`. A classical-only
 TLS inspection proxy on these routes will stop the connection before HTTP
 credentials are sent. Custom origins keep the normal Go transport policy.
 Applications that supply their own HTTP client control its TLS settings.
+
+### Verify a detached issuer proof offline
+
+With Go 1.27 or later, use a separate trust store for each signed link.
+Obtain the raw ML-DSA-65 proof with the link. Pin the deployment public key
+independently. The standard link alone does not contain the proof.
+
+```go
+strict, err := store.WithIssuerProof(pinnedKey, proof)
+if err != nil {
+    return err
+}
+cfg.TrustStore = strict
+handle, err := qurl.EnterPortalWith(ctx, link, cfg)
+```
+
+Use `qurl.VerifyLink(link, strict)` for offline signature checks only.
+Both paths require the existing issuer signature and the proof. Reject
+missing proofs and failed checks. Never retry with the original store.
+Offline checks cannot establish current revocation or remaining uses.
