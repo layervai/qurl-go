@@ -17,8 +17,14 @@ import (
 type Transport struct{ Fallback http.RoundTripper }
 
 func managed(host string) bool {
-	switch strings.ToLower(strings.TrimSuffix(host, ".")) {
-	case "api.layerv.ai", "api.layerv.xyz", "preview.layerv.ai", "preview.layerv.xyz",
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	// Each managed resource uses one DNS label under the site domain.
+	if label, zone, ok := strings.Cut(host, "."); ok && label != "" && (zone == "qurl.site" || zone == "qurl.site.layerv.xyz") {
+		return true
+	}
+	switch host {
+	case "relay.layerv.ai", "relay.qurl.link.layerv.xyz",
+		"api.layerv.ai", "api.layerv.xyz", "preview.layerv.ai", "preview.layerv.xyz",
 		"devapi.layerv.ai", "devapi.layerv.xyz", "getqurllink.layerv.ai", "getqurllink.layerv.xyz",
 		"qurl.site", "qurl.link", "mcp.connector.layerv.ai", "mcp.connector.layerv.xyz":
 		return true
