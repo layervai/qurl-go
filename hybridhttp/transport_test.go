@@ -38,3 +38,15 @@ func TestNegotiation(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedResourceHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"q-test.qurl.site": true, "Q-TEST.QURL.SITE.LAYERV.XYZ.": true,
+		"q-test.qurl.site.example.org": false, "notqurl.site": false,
+		"customer.example": false, "nested.customer.qurl.site": false,
+	} {
+		if managed(host) != want {
+			t.Errorf("managed(%q) want %t", host, want)
+		}
+	}
+}

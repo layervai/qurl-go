@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/layervai/qurl-go/hybridhttp"
 	"github.com/layervai/qurl-go/internal/cryptoutil"
 	"github.com/layervai/qurl-go/internal/x25519key"
 	"github.com/layervai/qurl-go/relayknock/internal/nhpwire"
@@ -25,7 +26,7 @@ import (
 // HTTPDoer is the subset of *http.Client the relay transport needs. Narrowing to
 // an interface lets a caller inject a fixed-egress client (to honor the
 // same-egress-IP invariant), an instrumented client, or a test double. The zero
-// value of a KnockOptions / RelayPost call (nil) falls back to http.DefaultClient.
+// value of a KnockOptions / RelayPost call (nil) uses the managed hybrid TLS client.
 type HTTPDoer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
@@ -118,7 +119,11 @@ func browserRelayTypeAllowed(headerType int) bool {
 // See qurl.RequestCRIDLinkAsDeviceWith.
 func relayDo(ctx context.Context, httpClient HTTPDoer, relayBaseURL, serverID string, packet []byte) (status int, body []byte, url string, err error) {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{
+			Transport: hybridhttp.Transport{},
+			// Never forward a knock to a redirect target.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	base := strings.TrimRight(relayBaseURL, "/")
 	url = base + "/relay/" + serverID
@@ -164,7 +169,7 @@ func relayDo(ctx context.Context, httpClient HTTPDoer, relayBaseURL, serverID st
 // against the relay. qurl.RequestCRIDLinkAsDeviceWith says what the relay can and
 // cannot do in the second case.
 type KnockOptions struct {
-	// HTTPClient is the client used for the relay POST. nil ⇒ http.DefaultClient.
+	// HTTPClient is the client used for the relay POST. nil uses the managed hybrid TLS client.
 	HTTPClient HTTPDoer
 
 	// DeviceStaticPriv is the agent static private key (the Noise initiator
