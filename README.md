@@ -830,6 +830,19 @@ TLS inspection proxy on these routes will stop the connection before HTTP
 credentials are sent. Custom origins keep the normal Go transport policy.
 Applications that supply their own HTTP client control its TLS settings.
 
+### Automatic issuer checks on managed APIs
+
+With Go 1.27 or later, `CreatePortal`, `CreatePortalForURL`, and
+`ShareResource` request a detached ML-DSA-65 proof from the production
+(`api.layerv.ai`) and Sandbox (`api.layerv.xyz`) HTTPS APIs. The client
+selects the pinned keys for that deployment and checks both signatures
+and the resource identity before it returns the link. Missing or invalid
+proofs stop the operation. The server may already have issued the link.
+Check the resource before you retry.
+
+Go 1.26 and custom API hosts keep the previous behavior. The check applies
+at issuance. It does not add a proof to links or verify them for recipients.
+
 ### Verify a detached issuer proof offline
 
 With Go 1.27 or later, use a separate trust store for each signed link.
