@@ -1099,6 +1099,8 @@ func (c *Client) CreatePortal(ctx context.Context, resource *Resource, opts ...P
 	}
 
 	path := "/v1/resources/" + url.PathEscape(resource.CRID) + "/qurls"
+	verify := ManagedIssuerVerifier(c.baseURL)
+	reqBody.IncludeIssuerProof = verify != nil
 	var env apiEnvelope[createPortalResponse]
 	if err := c.postJSON(ctx, path, reqBody, &env); err != nil {
 		return nil, err
@@ -1109,7 +1111,7 @@ func (c *Client) CreatePortal(ctx context.Context, resource *Resource, opts ...P
 	if env.Data.CRID != resource.CRID {
 		return nil, invalidAPIResponseOutcome("portal response CRID differs from request", ErrCRIDMismatch)
 	}
-	return env.Data.portal(reqBody.TargetPath)
+	return env.Data.portal(reqBody.TargetPath, verify)
 }
 
 // CreatePortal asks LayerV to mint a qURL link for this resource.
@@ -1144,11 +1146,13 @@ func (c *Client) CreatePortalForURL(ctx context.Context, targetURL string, opts 
 		return nil, nil, err
 	}
 
+	verify := ManagedIssuerVerifier(c.baseURL)
+	reqBody.IncludeIssuerProof = verify != nil
 	var env apiEnvelope[createPortalResponse]
 	if err := c.postJSON(ctx, "/v1/qurls", reqBody, &env); err != nil {
 		return nil, nil, err
 	}
-	portal, err := env.Data.portal("")
+	portal, err := env.Data.portal("", verify)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1267,14 +1271,15 @@ func (r createResourceResponse) resource() (*Resource, error) {
 }
 
 type createPortalRequest struct {
-	NotBefore       string `json:"not_before,omitempty"`
-	ExpiresAt       string `json:"expires_at,omitempty"`
-	ExpiresIn       string `json:"expires_in,omitempty"`
-	Label           string `json:"label,omitempty"`
-	OneTimeUse      *bool  `json:"one_time_use,omitempty"`
-	MaxSessions     *int   `json:"max_sessions,omitempty"`
-	SessionDuration string `json:"session_duration,omitempty"`
-	TargetPath      string `json:"target_path,omitempty"`
+	IncludeIssuerProof bool   `json:"include_issuer_proof,omitempty"`
+	NotBefore          string `json:"not_before,omitempty"`
+	ExpiresAt          string `json:"expires_at,omitempty"`
+	ExpiresIn          string `json:"expires_in,omitempty"`
+	Label              string `json:"label,omitempty"`
+	OneTimeUse         *bool  `json:"one_time_use,omitempty"`
+	MaxSessions        *int   `json:"max_sessions,omitempty"`
+	SessionDuration    string `json:"session_duration,omitempty"`
+	TargetPath         string `json:"target_path,omitempty"`
 }
 
 type createPortalForURLRequest struct {
@@ -1287,6 +1292,7 @@ type createPortalForURLRequest struct {
 }
 
 type createPortalResponse struct {
+	IssuerProof       []byte          `json:"issuer_proof_v1"`
 	ResourcePublicKey string          `json:"resource_id"`
 	CRID              string          `json:"crid"`
 	QURLLink          string          `json:"qurl_link"`
@@ -1298,7 +1304,7 @@ type createPortalResponse struct {
 	TargetPath        json.RawMessage `json:"target_path"`
 }
 
-func (r createPortalResponse) portal(expectedTargetPath string) (*Portal, error) {
+func (r createPortalResponse) portal(expectedTargetPath string, verify IssuerVerifier) (*Portal, error) {
 	var recordedTargetPath *string
 	if len(r.TargetPath) == 0 {
 		if expectedTargetPath != "" {
@@ -1319,6 +1325,11 @@ func (r createPortalResponse) portal(expectedTargetPath string) (*Portal, error)
 	}
 	if strings.TrimSpace(r.QURLLink) == "" {
 		return nil, invalidAPIResponseOutcome("missing qurl_link", nil)
+	}
+	if verify != nil {
+		if err := verify(r.QURLLink, r.CRID, r.IssuerProof); err != nil {
+			return nil, err
+		}
 	}
 	return &Portal{
 		ResourcePublicKey: r.ResourcePublicKey,

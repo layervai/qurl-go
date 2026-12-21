@@ -87,12 +87,14 @@ type ShareLink struct {
 }
 
 type shareResourceRequest struct {
-	TTLSeconds int64 `json:"ttl_seconds,omitempty"`
+	IncludeIssuerProof bool  `json:"include_issuer_proof,omitempty"`
+	TTLSeconds         int64 `json:"ttl_seconds,omitempty"`
 	// The share API uses the same duration-string contract as mint_link.
 	SessionDuration string `json:"session_duration,omitempty"`
 }
 
 type shareResourceResponse struct {
+	IssuerProof      []byte     `json:"issuer_proof_v1"`
 	QURL             string     `json:"qurl"`
 	QURLID           string     `json:"qurl_id"`
 	CRID             string     `json:"crid"`
@@ -173,7 +175,8 @@ func (c *Client) ShareResource(ctx context.Context, resourceCRID string, opts *S
 	if err := crid.Validate(resourceCRID); err != nil {
 		return nil, fmt.Errorf("%w: share requires a valid CRID: %w", ErrInvalidResourceRequest, err)
 	}
-	var reqBody shareResourceRequest
+	verify := ManagedIssuerVerifier(c.baseURL)
+	reqBody := shareResourceRequest{IncludeIssuerProof: verify != nil}
 	if opts != nil {
 		if opts.TTL < 0 {
 			return nil, fmt.Errorf("%w: ttl must not be negative", ErrInvalidResourceRequest)
@@ -210,6 +213,11 @@ func (c *Client) ShareResource(ctx context.Context, resourceCRID string, opts *S
 	}
 	if env.Data.CRID != resourceCRID {
 		return nil, fmt.Errorf("%w: %w: share response CRID does not match the requested CRID", ErrInvalidAPIResponse, ErrCRIDMismatch)
+	}
+	if verify != nil {
+		if err := verify(env.Data.QURL, resourceCRID, env.Data.IssuerProof); err != nil {
+			return nil, err
+		}
 	}
 	return env.Data.shareLink()
 }
