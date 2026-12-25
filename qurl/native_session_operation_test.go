@@ -790,6 +790,7 @@ func TestNativePathKeepsOperation(t *testing.T) {
 		t.Fatal("operation-free path allowed")
 	}
 }
+
 func TestNativePathMatchesInitialReceipt(t *testing.T) {
 	binding, privateKey, input := testNativeSessionOperationBinding(t)
 	input.CellID = ""
