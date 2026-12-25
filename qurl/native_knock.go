@@ -43,6 +43,7 @@ type NativeKnockOptions struct {
 	// encrypted KNK body. It is package-private so ordinary callers cannot turn
 	// an admission API into a control operation.
 	recovery bool
+	addPath  bool
 }
 
 // nativeAgentKnockBody is the AEAD-protected NHP_KNK application body for a
@@ -142,12 +143,17 @@ func marshalNativeSessionApplicationBody(agentID, knockResourceID string, opts N
 		wire.OwnerID = operation.OwnerID
 		wire.PreparedAtMS = operation.PreparedAtMillis
 		wire.ExpiresAtMS = operation.ExpiresAtMillis
-		if opts.recovery {
+		if opts.addPath {
+			if opts.recovery {
+				return nil, ErrInvalidNativeSessionOperation
+			}
+			wire.UserData = map[string]string{nativeSessionOperationRecoveryUserDataKey: "add_path"}
+		} else if opts.recovery {
 			wire.UserData = map[string]string{
 				nativeSessionOperationRecoveryUserDataKey: nativeSessionOperationRecoveryAction,
 			}
 		}
-	} else if opts.recovery {
+	} else if opts.recovery || opts.addPath {
 		return nil, ErrInvalidNativeSessionOperation
 	}
 	body, err := json.Marshal(wire)
