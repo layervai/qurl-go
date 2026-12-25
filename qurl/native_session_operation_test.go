@@ -777,3 +777,53 @@ func TestNativeSessionOperationAbsentRecoveryDeadlineBoundary(t *testing.T) {
 		t.Fatalf("deadline = %s, want %s", deadline, want.UTC())
 	}
 }
+
+func TestNativePathKeepsOperation(t *testing.T) {
+	_, _, op := testNativeSessionOperation(t)
+	opts := NativeKnockOptions{RunID: op.RunID, RunAttempt: op.RunAttempt, ProtectedResourceID: op.ProtectedResourceID, Operation: &op, addPath: true}
+	body, err := marshalNativeKnockApplicationBody(op.AgentID, op.ResourceID, opts)
+	if err != nil || !bytes.Contains(body, []byte(`"native_session_operation_action":"add_path"`)) || !bytes.Contains(body, []byte(op.BindingSHA256)) {
+		t.Fatalf("path projection: %v", err)
+	}
+	opts.Operation = nil
+	if _, err := marshalNativeKnockApplicationBody(op.AgentID, op.ResourceID, opts); err == nil {
+		t.Fatal("operation-free path allowed")
+	}
+}
+
+func TestNativePathMatchesInitialReceipt(t *testing.T) {
+	binding, privateKey, input := testNativeSessionOperationBinding(t)
+	input.CellID = ""
+	successACK := `{"errCode":"0","sessId":123,"cellId":"cell-01","sessIssuedAtMillis":1800000000000,"runId":"0123456789abcdef","runAttempt":7,"resHost":{"resource-a":"frps.cell.example:7000"},"opnTime":900,"agentAddr":"203.0.113.9:49152","acTokens":{"resource-a":"ac-secret"},"preActions":{"resource-a":null}}`
+	f := newRuntimeFixture(t, nil, []runtimeUDPStep{{
+		requestType: relayknock.TypeKnock, replyType: relayknock.TypeACK, replyBody: successACK,
+	}, {requestType: relayknock.TypeKnock, replyType: relayknock.TypeACK, replyBody: successACK}, {requestType: relayknock.TypeKnock, replyType: relayknock.TypeACK, replyBody: strings.Replace(successACK, "123,", "124,", 1)}})
+	operation, endpoint, err := PrepareLiveNativeSessionOperation(context.Background(), binding, privateKey, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := KnockRegisteredAgent(context.Background(), binding, privateKey, operation.ResourceID,
+		NativeKnockOptions{
+			ProtectedResourceID: operation.ProtectedResourceID,
+			RunID:               operation.RunID, RunAttempt: operation.RunAttempt, Operation: operation,
+		},
+		WithAgentRuntimeUDPResolver(f.resolver), WithAgentRuntimeUDPDialer(f.dialer),
+		WithAgentRuntimeUDPBounds(runtimeReplyTimeout, 1))
+	if err != nil || result == nil || result.SessionReceipt.CellID != operation.CellID ||
+		result.SessionReceipt.RunID != operation.RunID || endpoint != binding.Assignment().Endpoint {
+		t.Fatalf("prepared live knock = %#v, endpoint=%#v, err=%v", result, endpoint, err)
+	}
+	send := func() error {
+		return authorizeNativePath(t.Context(), binding, privateKey, *operation, result.SessionReceipt, result.ResourceHost, f.dialer, WithAgentRuntimeUDPResolver(f.resolver), WithAgentRuntimeUDPBounds(runtimeReplyTimeout, 1))
+	}
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(); !errors.Is(err, ErrMalformedReply) {
+		t.Fatalf("replacement accepted: %v", err)
+	}
+	requests := f.cellUDP.snapshot()
+	if len(requests) != 3 || bytes.Contains(requests[0].body, []byte("add_path")) || !bytes.Contains(requests[1].body, []byte("add_path")) {
+		t.Fatal("wrong action")
+	}
+}
