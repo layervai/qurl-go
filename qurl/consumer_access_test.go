@@ -602,3 +602,16 @@ func TestUpdateConsumerEmailDomainPolicyChecksReadback(t *testing.T) {
 		}
 	}
 }
+
+func TestAdditionalEmailDomains(t *testing.T) {
+	p := ConsumerAccessPolicy{Mode: "email_domain", Version: 1, EmailDomain: "layerv.ai", AllowedEmails: []string{"@opennhp.org", "advisor@example.org"}}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"@layerv.ai", "@*.example.org", "@", "@Example.org"} {
+		p.AllowedEmails = []string{bad}
+		if p.Validate() == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

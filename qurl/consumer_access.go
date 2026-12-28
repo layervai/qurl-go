@@ -53,7 +53,11 @@ func (p ConsumerAccessPolicy) validate() error {
 		}
 		seen := make(map[string]bool, len(p.AllowedEmails))
 		for _, email := range p.AllowedEmails {
-			if !validMailbox(email) || seen[email] {
+			valid := validMailbox(email)
+			if host, ok := strings.CutPrefix(email, "@"); ok {
+				valid = host != p.EmailDomain && len(host) <= 253 && consumerDomainPattern.MatchString(host)
+			}
+			if !valid || seen[email] {
 				return fmt.Errorf("%w: invalid mailbox exception", ErrInvalidResourceRequest)
 			}
 			seen[email] = true
