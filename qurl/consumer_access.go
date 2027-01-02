@@ -23,6 +23,8 @@ type ConsumerAccessPolicy struct {
 	Payment       *CRIDPaymentPolicy `json:"payment,omitempty"`
 	EmailDomain   string             `json:"email_domain,omitempty"`
 	AllowedEmails []string           `json:"allowed_emails,omitempty"`
+	// AllowDelegation overrides the service default for invite-only resources.
+	AllowDelegation *bool `json:"allow_delegation,omitempty"`
 	// RequirePasskey forbids email-only access in an email-based policy.
 	RequirePasskey bool `json:"require_passkey,omitempty"`
 	// ApprovalExpiresIn bounds each review approval or key opt-in, such as
@@ -41,6 +43,9 @@ var (
 )
 
 func (p ConsumerAccessPolicy) validate() error {
+	if p.AllowDelegation != nil && p.Mode != "invite_only" {
+		return fmt.Errorf("%w: allow_delegation needs invite_only", ErrInvalidResourceRequest)
+	}
 	if p.RequirePasskey && p.Mode != "email_capture" && p.Mode != "email_domain" && p.Mode != "invite_only" && p.Mode != "review" {
 		return fmt.Errorf("%w: require_passkey needs an email access mode", ErrInvalidResourceRequest)
 	}
@@ -145,6 +150,9 @@ func validMailbox(email string) bool {
 func WithConsumerAccess(policy ConsumerAccessPolicy) ConsumerAccessOption {
 	// A private copy, so a caller's later slice edit cannot change what was validated.
 	policy.AllowedEmails = slices.Clone(policy.AllowedEmails)
+	if policy.AllowDelegation != nil {
+		policy.AllowDelegation = new(*policy.AllowDelegation)
+	}
 	return ConsumerAccessOption{policy: policy}
 }
 
@@ -188,6 +196,9 @@ func (c *Client) UpdateConsumerAccess(ctx context.Context, resourceCRID string, 
 		return err
 	}
 	policy.AllowedEmails = slices.Clone(policy.AllowedEmails)
+	if policy.AllowDelegation != nil {
+		policy.AllowDelegation = new(*policy.AllowDelegation)
+	}
 	if err := policy.validate(); err != nil {
 		return err
 	}
@@ -209,7 +220,7 @@ func (c *Client) UpdateConsumerAccess(ctx context.Context, resourceCRID string, 
 	if err != nil {
 		return err
 	}
-	if resource.CRID != resourceCRID || (policy.Payment != nil && (resource.Private == nil || !*resource.Private)) || resource.ConsumerAccess == nil || !resource.ConsumerAccess.Equal(policy) {
+	if resource.CRID != resourceCRID || (policy.Payment != nil && (resource.Private == nil || !*resource.Private)) || resource.ConsumerAccess == nil || resource.ConsumerAccess.Version != policy.Version || !resource.ConsumerAccess.ConfirmsDefinition(policy) {
 		return fmt.Errorf("%w: consumer policy response mismatch", ErrInvalidAPIResponse)
 	}
 	return nil
@@ -219,7 +230,7 @@ func consumerCreationPolicyConfirmed(private *bool, actual, expected *ConsumerAc
 	if expected == nil {
 		return true
 	}
-	if private == nil || !*private || actual == nil || !actual.SameDefinition(*expected) || actual.validate() != nil {
+	if private == nil || !*private || actual == nil || !actual.ConfirmsDefinition(*expected) || actual.validate() != nil {
 		return false
 	}
 	return actual.Version == expected.Version || (foundExisting && actual.Version > expected.Version)
@@ -230,9 +241,22 @@ func (p ConsumerAccessPolicy) Equal(other ConsumerAccessPolicy) bool {
 	return p.Version == other.Version && p.SameDefinition(other)
 }
 
+// ConfirmsDefinition checks a service response against a requested definition.
+// An omitted delegation option accepts the service default. Explicit values
+// always require a matching value in the response.
+func (p ConsumerAccessPolicy) ConfirmsDefinition(request ConsumerAccessPolicy) bool {
+	if request.AllowDelegation == nil && request.Mode == "invite_only" {
+		p.AllowDelegation = nil
+	}
+	return p.SameDefinition(request)
+}
+
 // SameDefinition compares every field except Version; approval lifetimes
 // compare in the service's stored form.
 func (p ConsumerAccessPolicy) SameDefinition(other ConsumerAccessPolicy) bool {
+	if (p.AllowDelegation == nil) != (other.AllowDelegation == nil) || (p.AllowDelegation != nil && *p.AllowDelegation != *other.AllowDelegation) {
+		return false
+	}
 	return p.Mode == other.Mode && p.RequirePasskey == other.RequirePasskey && p.ContractID == other.ContractID && sameCRIDPayment(p.Payment, other.Payment) && p.EmailDomain == other.EmailDomain &&
 		canonicalApprovalExpiresIn(p.ApprovalExpiresIn) == canonicalApprovalExpiresIn(other.ApprovalExpiresIn) && slices.Equal(p.AllowedEmails, other.AllowedEmails)
 }

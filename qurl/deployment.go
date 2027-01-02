@@ -227,3 +227,11 @@ func defaultDeploymentConfig() (Config, error) {
 	}
 	return cfg, err
 }
+
+// DefaultDeploymentConfig returns a fresh opener configuration for use with
+// NewConsumerEnrollmentClient. It uses QURL_DEPLOYMENT when set, otherwise
+// the embedded deployment. Only use a deployment file from a trusted source.
+// The constructor validates the enrollment endpoint before any exchange.
+func DefaultDeploymentConfig() (Config, error) {
+	return defaultDeploymentConfig()
+}

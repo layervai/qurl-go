@@ -284,3 +284,41 @@ func TestConsumerEmailDomainDiscovery(t *testing.T) {
 		t.Fatal("discovery made an unexpected private request")
 	}
 }
+
+func TestDefaultDeploymentConfigForEnrollment(t *testing.T) {
+	t.Setenv(EnvDeploymentPath, "")
+	cfg, err := DefaultDeploymentConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = NewConsumerEnrollmentClient(newCRIDLinkFixture(t).crid, key.Bytes(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvDeploymentPath, t.TempDir()+"/missing")
+	if _, err = DefaultDeploymentConfig(); err == nil {
+		t.Fatal("missing override must not fall back to embedded trust")
+	}
+}
+
+func TestInvitationDelegationConfirmation(t *testing.T) {
+	base := ConsumerAccessPolicy{Mode: "invite_only", Version: 1}
+	off, on := base, base
+	off.AllowDelegation, on.AllowDelegation = new(false), new(true)
+	if base.ConfirmsDefinition(off) || on.ConfirmsDefinition(off) || off.ConfirmsDefinition(on) || !on.ConfirmsDefinition(base) || !off.ConfirmsDefinition(base) || off.Equal(base) {
+		t.Fatal("delegation mismatch")
+	}
+	opt := WithConsumerAccess(off)
+	*off.AllowDelegation = true
+	raw, err := json.Marshal(opt.policy)
+	if err != nil || !bytes.Contains(raw, []byte(`"allow_delegation":false`)) {
+		t.Fatal("lost explicit false")
+	}
+	off.Mode = "keys"
+	if off.Validate() == nil {
+		t.Fatal("accepted delegation outside invite-only")
+	}
+}
