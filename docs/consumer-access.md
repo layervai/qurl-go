@@ -79,3 +79,9 @@ email logins reuse that mailbox's email-backed resource grant. Publishers must
 account for mailbox access as a supported way to obtain access.
 
 To allow verified mailboxes from one exact domain, use `ConsumerAccessPolicy{Mode: "email_domain", Version: 1, EmailDomain: "layerv.ai"}`. The domain must be lowercase and must not include a wildcard, URL, or trailing dot. Mailboxes on subdomains do not match. The SDK checks the domain again when it confirms resource creation or a policy update.
+
+For invite-only resources, set `AllowDelegation: new(false)` to prevent the
+recipient from inviting another user. An explicit value requires confirmation
+from the service. Omit it to accept the service default. Use
+`DefaultDeploymentConfig()` to load trusted settings before calling
+`NewConsumerEnrollmentClient`. Treat a deployment override as trusted input.
